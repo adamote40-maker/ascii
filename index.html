@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Currents - Let It Happen</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+  body {
+    background-color: #050507;
+    color: #d4d4dc;
+    font-family: 'Courier New', Courier, monospace;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    overflow: hidden;
+    gap: 8px;
+    padding: 8px;
+  }
+  .controls {
+    width: 100%;
+    max-width: 460px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    background: #09090e;
+    border: 1px solid #1c1c28;
+    padding: 6px 10px;
+    border-radius: 5px;
+    font-size: 11px;
+  }
+  .btn {
+    background: #161622;
+    color: #f4f4fc;
+    border: 1px solid #2d2d42;
+    padding: 5px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .btn:hover {
+    background: #222234;
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .track-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #9696b0;
+  }
+  .container {
+    width: 100%;
+    max-width: 460px;
+    height: calc(100vh - 64px);
+    max-height: 820px;
+    display: flex;
+    flex-direction: column;
+    background: #07070a;
+    border: 1px solid #1a1a24;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.85);
+  }
+  .canvas-wrapper {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1.05;
+    background: #060609;
+    overflow: hidden;
+  }
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .hud-top, .hud-bottom {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    letter-spacing: 0.5px;
+    color: rgba(235, 235, 245, 0.88);
+    pointer-events: none;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+  }
+  .hud-top {
+    top: 14px;
+  }
+  .hud-bottom {
+    bottom: 12px;
+  }
+  .code-panel {
+    flex: 1;
+    background: #08080c;
+    border-top: 1px solid #181822;
+    padding: 10px 12px;
+    font-size: 10px;
+    line-height: 1.48;
+    overflow: hidden;
+    user-select: none;
+  }
+  .code-header {
+    color: #7e7e96;
+    margin-bottom: 6px;
+    font-size: 10px;
+  }
+  .code-line {
+    display: flex;
+    white-space: pre;
+    padding: 0 4px;
+    border-radius: 2px;
+  }
+  .code-line.active {
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .ln {
+    width: 28px;
+    color: #555568;
+    flex-shrink: 0;
+  }
+  .code-line.active .ln {
+    color: #ffffff;
+    font-weight: bold;
+  }
+  .c-comment { color: #686a7c; }
+  .c-var { color: #c9cbe0; }
+  .c-const { color: #e2a4ff; }
+  .c-num { color: #ff9e64; }
+  .c-fn { color: #7aa2f7; }
+</style>
+</head>
+<body>
+
+<div class="controls">
+  <label class="btn" for="audioFile">Select MP3</label>
+  <input type="file" id="audioFile" accept="audio/*" style="display:none">
+  <button class="btn" id="playBtn" disabled>Play</button>
+  <span class="track-name" id="trackName">Let It Happen — اختار ملف الأغنية</span>
+</div>
+
+<div class="container">
+  <div class="canvas-wrapper">
+    <canvas id="artCanvas"></canvas>
+    <div class="hud-top">
+      <span id="bpmHud">125 bpm &nbsp;&nbsp; bar &nbsp;1 &nbsp;&nbsp; beat 1</span>
+      <span>ascii.in.motion</span>
+    </div>
+    <div class="hud-bottom">
+      <span>lines 62 &nbsp;&nbsp;&nbsp; let it happen</span>
+      <span id="fpsHud">60 fps</span>
+    </div>
+  </div>
+
+  <div class="code-panel">
+    <div class="code-header">currents.py</div>
+    <div id="codeLines"></div>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('artCanvas');
+const ctx = canvas.getContext('2d', { alpha: false });
+const bpmHud = document.getElementById('bpmHud');
+const fpsHud = document.getElementById('fpsHud');
+const codeContainer = document.getElementById('codeLines');
+const audioFileInput = document.getElementById('audioFile');
+const playBtn = document.getElementById('playBtn');
+const trackNameEl = document.getElementById('trackName');
+
+const CODE_SNIPPET = [
+  { n: 126, html: '<span class="c-var">col</span> = <span class="c-const">PURPLE</span> + (<span class="c-const">LILAC</span> - <span class="c-const">PURPLE</span>)*(light*near)[..., <span class="c-const">None</span>]' },
+  { n: 127, html: '<span class="c-var">col</span> = col + (c(<span class="c-num">1.0</span>, <span class="c-num">0.85</span>, <span class="c-num">1.0</span>) - col)*(<span class="c-num">0.35</span>*light**<span class="c-num">3</span>*near)[..., <span class="c-const">None</span>]' },
+  { n: 128, html: '<span class="c-comment"># each line is a raised, glossy ridge: bright along the top, dark</span>' },
+  { n: 129, html: '<span class="c-comment"># highlight just off centre where the light catches it</span>' },
+  { n: 130, html: '<span class="c-var">q</span> = np.<span class="c-fn">clip</span>((f - <span class="c-num">0.5</span>)/<span class="c-num">0.30</span>, <span class="c-num">-1</span>, <span class="c-num">1</span>)' },
+  { n: 131, html: '<span class="c-var">ridge</span> = np.<span class="c-fn">sqrt</span>(<span class="c-num">1</span> - q*q)' },
+  { n: 132, html: '<span class="c-var">gloss</span> = np.<span class="c-fn">exp</span>(-((q + <span class="c-num">0.35</span>)/<span class="c-num">0.18</span>)**<span class="c-num">2</span>)' },
+  { n: 133, html: '<span class="c-var">col</span> = col*(<span class="c-num">0.30</span> + <span class="c-num">0.85</span>*ridge)[..., <span class="c-const">None</span>] + c(<span class="c-num">1.0</span>, <span class="c-num">0.92</span>, <span class="c-num">1.0</span>)*(<span class="c-num">0.45</span>*g' },
+  { n: 134, html: '<span class="c-var">col</span> = col*(line*dome*sheen)[..., <span class="c-const">None</span>]' },
+  { n: 135, html: '<span class="c-comment"># the one red line, running down to the ball, then going orange and</span>', active: true },
+  { n: 136, html: '<span class="c-var">mine</span> = <span class="c-fn">smooth</span>((<span class="c-num">0.40</span> - np.<span class="c-fn">abs</span>(w - wb)*K)/<span class="c-num">0.08</span>)          <span class="c-comment"># one l</span>' },
+  { n: 137, html: '<span class="c-var">line</span> = np.<span class="c-fn">maximum</span>(line, mine*(Y &lt; BALL[<span class="c-num">1</span>])*dome)' },
+  { n: 138, html: '<span class="c-var">above</span> = Y &lt; BALL[<span class="c-num">1</span>]' },
+  { n: 139, html: '<span class="c-var">trail</span> = <span class="c-const">PINK</span> + (<span class="c-const">ORANGE</span> - <span class="c-const">PINK</span>)*<span class="c-fn">smooth</span>((Y - BALL[<span class="c-num">1</span>] - <span class="c-num">80</span>)/<span class="c-num">200</span>)[..., <span class="c-const">N</span>' },
+  { n: 140, html: '<span class="c-var">trail</span> = trail + (<span class="c-const">YELLOW</span> - trail)*<span class="c-fn">smooth</span>((Y - BALL[<span class="c-num">1</span>] - <span class="c-num">300</span>)/<span class="c-num">200</span>)[' },
+  { n: 141, html: '<span class="c-var">col</span> = col*(<span class="c-num">1</span> - mine[..., <span class="c-const">None</span>]) + <span class="c-const">RED</span>*trail)' },
+  { n: 142, html: '<span class="c-var">beat</span> = t/BEAT % <span class="c-num">1</span>' },
+  { n: 143, html: '<span class="c-var">pulse</span> = (<span class="c-num">1.0</span> - beat)**<span class="c-num">5</span> + (<span class="c-num">1.6</span> <span class="c-fn">if</span> <span class="c-fn">int</span>(t/BEAT) % <span class="c-num">4</span> == <span class="c-num">0</span> <span class="c-fn">els</span>' },
+  { n: 144, html: '<span class="c-var">mine</span> = mine*above                                      <span class="c-comment"># the</span>' },
+  { n: 145, html: '<span class="c-var">col</span> = col*(<span class="c-num">1</span> - mine[..., <span class="c-const">None</span>]) + red*(mine*dome*pulse*<span class="c-num">1.3</span>)[..., <span class="c-const">Non</span>' },
+  { n: 146, html: '<span class="c-comment"># in the narrow channel it leaves: red right behind it, going orange</span>' },
+  { n: 147, html: '<span class="c-comment"># the lines either side crowd right up to it</span>' }
+];
+
+codeContainer.innerHTML = CODE_SNIPPET.map(row => `
+  <div class="code-line ${row.active ? 'active' : ''}">
+    <span class="ln">${row.active ? '&gt; ' + row.n : row.n}</span>
+    <span>${row.html}</span>
+  </div>
+`).join('');
+
+let audioCtx = null;
+let analyser = null;
+let freqData = null;
+let audioEl = new Audio();
+audioEl.crossOrigin = 'anonymous';
+let isAudioPlaying = false;
+let smoothBass = 0;
+let smoothMid = 0;
+let smoothTreble = 0;
+
+audioFileInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const url = URL.createObjectURL(file);
+  audioEl.src = url;
+  trackNameEl.textContent = file.name;
+  playBtn.disabled = false;
+
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioCtx.createMediaElementSource(audioEl);
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.72;
+    source.connect(analyser);
+    analyser.connect(audioCtx.destination);
+    freqData = new Uint8Array(analyser.frequencyBinCount);
+  }
+});
+
+playBtn.addEventListener('click', async () => {
+  if (!audioEl.src) return;
+  if (audioCtx && audioCtx.state === 'suspended') {
+    await audioCtx.resume();
+  }
+  if (audioEl.paused) {
+    await audioEl.play();
+    isAudioPlaying = true;
+    playBtn.textContent = 'Pause';
+  } else {
+    audioEl.pause();
+    isAudioPlaying = false;
+    playBtn.textContent = 'Play';
+  }
+});
+
+audioEl.addEventListener('ended', () => {
+  isAudioPlaying = false;
+  playBtn.textContent = 'Play';
+});
+
+let width = 0, height = 0, dpr = 1;
+function resize() {
+  const rect = canvas.parentElement.getBoundingClientRect();
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  width = rect.width;
+  height = rect.height;
+  canvas.width = Math.floor(width * dpr);
+  canvas.height = Math.floor(height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+const BPM = 125;
+const BEAT_SEC = 60 / BPM;
+const NUM_LINES = 62;
+const GLYPHS = ['.', ':', '-', '=', '+', '*', '#', '%', '@'];
+
+function smoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function lerpColor(c1, c2, t) {
+  return [
+    Math.round(lerp(c1[0], c2[0], t)),
+    Math.round(lerp(c1[1], c2[1], t)),
+    Math.round(lerp(c1[2], c2[2], t))
+  ];
+}
+
+const C_PURPLE = [78, 54, 136];
+const C_LILAC  = [194, 160, 242];
+const C_RED    = [235, 34, 34];
+const C_PINK   = [238, 68, 115];
+const C_ORANGE = [255, 130, 35];
+const C_YELLOW = [255, 218, 68];
+
+let startTime = performance.now();
+let lastFpsTime = startTime;
+let frameCount = 0;
+
+function getAudioLevels() {
+  if (!isAudioPlaying || !analyser || !freqData) {
+    return { bass: 0.3, mid: 0.25, treble: 0.2 };
+  }
+  analyser.getByteFrequencyData(freqData);
+
+  let bassSum = 0;
+  for (let i = 0; i < 16; i++) bassSum += freqData[i];
+  const bass = Math.min(1, (bassSum / (16 * 255)) * 1.25);
+
+  let midSum = 0;
+  for (let i = 16; i < 80; i++) midSum += freqData[i];
+  const mid = Math.min(1, (midSum / (64 * 255)) * 1.2);
+
+  let trebleSum = 0;
+  for (let i = 80; i < 180; i++) trebleSum += freqData[i];
+  const treble = Math.min(1, (trebleSum / (100 * 255)) * 1.15);
+
+  return { bass, mid, treble };
+}
+
+function render(now) {
+  const t = (now - startTime) * 0.001;
+
+  const rawLevels = getAudioLevels();
+  smoothBass = lerp(smoothBass, rawLevels.bass, 0.32);
+  smoothMid = lerp(smoothMid, rawLevels.mid, 0.28);
+  smoothTreble = lerp(smoothTreble, rawLevels.treble, 0.24);
+
+  const motionT = t * (1.35 + smoothMid * 0.85);
+
+  const totalBeats = isAudioPlaying ? (audioEl.currentTime / BEAT_SEC) : (t / BEAT_SEC);
+  const beatFrac = totalBeats % 1;
+  const beatIndex = Math.floor(totalBeats);
+  const bar = Math.floor(beatIndex / 4) + 1;
+  const beatInBar = (beatIndex % 4) + 1;
+
+  const pulse = isAudioPlaying
+    ? (smoothBass * 1.5 + Math.pow(1 - beatFrac, 3) * 0.4)
+    : (Math.pow(1 - beatFrac, 4) * (beatInBar === 1 ? 1.35 : 0.85));
+
+  bpmHud.textContent = `${BPM} bpm   bar  ${bar}   beat ${beatInBar}`;
+
+  frameCount++;
+  if (now - lastFpsTime >= 500) {
+    const fps = Math.round((frameCount * 1000) / (now - lastFpsTime));
+    fpsHud.textContent = `${fps} fps`;
+    frameCount = 0;
+    lastFpsTime = now;
+  }
+
+  ctx.fillStyle = '#060609';
+  ctx.fillRect(0, 0, width, height);
+
+  const ballX = width * 0.67 + Math.sin(motionT * 1.5) * (8 + smoothMid * 10);
+  const ballY = height * 0.44 + Math.cos(motionT * 2.1) * (6 + smoothBass * 9);
+  const ballR = Math.min(width, height) * (0.118 + smoothBass * 0.02 + pulse * 0.006);
+
+  // ميلان الخطوط باش يمتدو نيشان حتى للأسفل وللأعلى بلا ما يتقطعو
+  const slope = 0.56;
+  const stepY = 4.0;
+  const rows = Math.ceil(height / stepY) + 8;
+
+  ctx.font = 'bold 6.6px "Courier New", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  const redLineIdx = 37;
+  const waveAmp = 3.2 + smoothMid * 8.5;
+  const wakeAmp = 7.2 + smoothBass * 14.0;
+
+  for (let i = -28; i < NUM_LINES + 28; i++) {
+    const isRedLine = (i === redLineIdx);
+    const baseLineX = (i / NUM_LINES) * (width * 1.35) - width * 0.34;
+
+    for (let r = -2; r < rows; r++) {
+      const y = r * stepY;
+      const ambientWave = Math.sin(y * 0.018 - motionT * 3.8 + i * 0.28) * waveAmp;
+      let x = baseLineX + y * slope + ambientWave;
+
+      const dx = x - ballX;
+      const dy = y - ballY;
+      const dist = Math.hypot(dx, dy);
+
+      const influenceR = ballR * (2.5 + smoothBass * 0.35);
+      let crowdBoost = 0;
+      if (dist < influenceR) {
+        const pushFactor = smoothstep(influenceR, ballR * 0.85, dist);
+        const dir = dx >= 0 ? 1 : -1;
+        if (!isRedLine) {
+          x += dir * pushFactor * (ballR * (0.9 + smoothBass * 0.2));
+          crowdBoost = pushFactor;
+        }
+      }
+
+      // استمرار التموج على طول المسار التحتاني حتى نهاية الشاشة
+      const wakeDx = x - (ballX + (y - ballY) * slope);
+      if (y > ballY - 6 && Math.abs(wakeDx) < ballR * 2.4) {
+        const wakeEnv = smoothstep(ballR * 2.4, 0, Math.abs(wakeDx)) * smoothstep(ballY - 6, ballY + 55, y);
+        const ripple = Math.sin(y * 0.15 - motionT * 8.2 + i * 0.9) * wakeAmp * wakeEnv;
+        x += ripple;
+      }
+
+      const newDist = Math.hypot(x - ballX, y - ballY);
+      if (newDist < ballR * 0.96) continue;
+
+      const ridgeWave = 0.5 + 0.5 * Math.sin(i * 0.45 + y * 0.011 - motionT * 1.9);
+      const nearBall = smoothstep(ballR * 2.9, ballR * 0.96, newDist);
+
+      let rgb;
+      let alpha = 0.9;
+      let glyphIndex = Math.min(
+        GLYPHS.length - 1,
+        Math.floor((0.36 + ridgeWave * 0.42 + crowdBoost * 0.3 + smoothTreble * 0.18) * GLYPHS.length)
+      );
+
+      if (isRedLine) {
+        if (y < ballY) {
+          // الخط الأحمر غادي نيشان من أعلى حتى للكرة
+          rgb = C_RED;
+          alpha = 1;
+          glyphIndex = 7;
+        } else {
+          // الذيل كيبقى غادي نيشان حتى لآخر الشاشة مع تدرج الألوان
+          const distAfter = y - ballY;
+          const t1 = smoothstep(0, 85, distAfter);
+          const t2 = smoothstep(85, 185, distAfter);
+          const t3 = smoothstep(185, 310, distAfter);
+          rgb = lerpColor(C_RED, C_PINK, t1);
+          rgb = lerpColor(rgb, C_ORANGE, t2);
+          rgb = lerpColor(rgb, C_YELLOW, t3);
+          alpha = 0.98;
+          glyphIndex = 7;
+        }
+      } else {
+        const colorMix = Math.min(1, ridgeWave * 0.62 + nearBall * 0.52 + pulse * 0.16 + smoothMid * 0.18);
+        rgb = lerpColor(C_PURPLE, C_LILAC, colorMix);
+
+        if (nearBall > 0.35) {
+          rgb = lerpColor(rgb, [245, 226, 255], (nearBall - 0.35) * 0.62 + pulse * 0.15);
+        }
+        alpha = 0.48 + ridgeWave * 0.4 + nearBall * 0.2 + smoothBass * 0.08;
+      }
+
+      ctx.fillStyle = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${Math.min(1, alpha)})`;
+      ctx.fillText(GLYPHS[glyphIndex], x, y);
+    }
+  }
+
+  drawAsciiSphere(ballX, ballY, ballR, pulse, motionT);
+
+  requestAnimationFrame(render);
+}
+
+function drawAsciiSphere(cx, cy, r, pulse, motionT) {
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.98, 0, Math.PI * 2);
+  ctx.fillStyle = '#060609';
+  ctx.fill();
+
+  const cell = 3.6;
+  const cols = Math.ceil((r * 2) / cell);
+  const rows = Math.ceil((r * 2) / cell);
+
+  const lx = -0.35, ly = -0.45, lz = 0.82;
+  const lLen = Math.hypot(lx, ly, lz);
+
+  ctx.font = 'bold 6.2px "Courier New", monospace';
+
+  for (let row = -rows / 2; row <= rows / 2; row++) {
+    for (let col = -cols / 2; col <= cols / 2; col++) {
+      const px = col * cell;
+      const py = row * cell;
+      const d2 = px * px + py * py;
+      if (d2 > r * r) continue;
+
+      const nx = px / r;
+      const ny = py / r;
+      const nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+
+      const diffuse = Math.max(0, (nx * lx + ny * ly + nz * lz) / lLen);
+      const stripeReflection = 0.55 + 0.45 * Math.sin(ny * 26 + nx * 4 + motionT * 0.8);
+      const specular = Math.pow(diffuse, 4.5) * (1.15 + pulse * 0.28);
+
+      let intensity = diffuse * 0.72 * stripeReflection + specular * 0.88;
+      intensity = Math.max(0.06, Math.min(1, intensity));
+
+      const gIdx = Math.min(GLYPHS.length - 1, Math.floor(intensity * GLYPHS.length));
+      const shade = Math.round(50 + intensity * 205);
+      const tintR = Math.min(255, shade + Math.round(intensity * 16));
+      const tintB = Math.min(255, shade + Math.round(intensity * 24));
+
+      ctx.fillStyle = `rgb(${tintR}, ${shade}, ${tintB})`;
+      ctx.fillText(GLYPHS[gIdx], cx + px, cy + py);
+    }
+  }
+}
+
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
